@@ -4,6 +4,8 @@ Surveille la liste communautaire des APWorlds Archipelago et affiche **ce qui a 
 
 Refonte web de l'application de bureau : rien à installer, pas d'exécutable, ça marche sur PC, Mac, Linux, Android et iPhone, et ça s'installe comme une app (PWA) depuis le navigateur.
 
+https://enzobagnis.github.io/GameSupportTracker/
+
 ---
 
 ## Architecture
