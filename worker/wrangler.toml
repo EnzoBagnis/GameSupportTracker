@@ -1,0 +1,10 @@
+name = "gst-steam-proxy"
+main = "steam-proxy.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+# Comma-separated list of origins allowed to call the proxy, e.g.
+# "https://enzobagnis.github.io,http://localhost:8080"
+ALLOWED_ORIGINS = "*"
+
+# Secret (not here!): wrangler secret put STEAM_API_KEY

@@ -1,226 +1,125 @@
-<details open>
-<summary>En</summary>
-<br>
-# ⬡ Game Support Tracker
+# ⬡ Game Support Tracker — version web (PWA)
 
-> Monitors the Archipelago community APWorlds list and notifies of newly added games, status changes, and removals.
+Surveille la liste communautaire des APWorlds Archipelago et affiche **ce qui a changé depuis ta dernière vérification** : jeux ajoutés / retirés, changements de statut, nouvelles releases GitHub.
 
----
-
-##  Download
-
-- **Installer** : Download `GameSupportTrackerSetup.exe` from the [Releases](https://github.com/EnzoBagnis/GameSupportTracker/releases/latest) page and follow the installation wizard
-
+Refonte web de l'application de bureau : rien à installer, pas d'exécutable, ça marche sur PC, Mac, Linux, Android et iPhone, et ça s'installe comme une app (PWA) depuis le navigateur.
 
 ---
 
-##  First Launch
+## Architecture
 
-1. **Launch** `GameSupportTracker.exe`
-2. Click on **⟳ Check for updates**
-3. The app fetches the data and saves it to cache — this is your starting reference
-4. The "Latest Changes" panel shows a very large number of changes → **this is normal**, it just retrieved all the information so it treats everything as new changes!
+```
+ ┌────────────────────── GitHub (gratuit) ───────────────────────┐
+ │                                                                │
+ │  GitHub Action (toutes les 2 h)                                │
+ │   scripts/fetch-data.mjs                                       │
+ │     • Google Sheet (htmlview → liens conservés, CSV en secours)│
+ │     • Wiki PopTracker                                          │
+ │     • Releases GitHub (GraphQL, ~15 requêtes, token de l'Action)│
+ │        │                                                       │
+ │        ▼                                                       │
+ │   site/data/latest.json   ← dernier état complet               │
+ │   site/data/history.json  ← journal des changements (180 j)    │
+ │        │  commit + déploiement GitHub Pages                    │
+ └────────┼───────────────────────────────────────────────────────┘
+          ▼
+ ┌──────────── Navigateur / app installée ────────────┐
+ │  Service worker : app hors-ligne                    │
+ │  IndexedDB      : TA référence + ton historique     │
+ │                   + tes jeux possédés               │
+ │  diff(référence, latest.json) → « nouveautés »      │
+ └─────────────────────────────────────────────────────┘
+```
 
-From the **second check** onwards, you will only see what has changed since the last check.
+Pas de serveur à maintenir ni de base de données : un site statique et une Action planifiée.
+
+Bonus par rapport à l'exe :
+- **Plus besoin de token GitHub** pour les utilisateurs : les releases sont récupérées une fois pour tout le monde par l'Action.
+- **Pas de problème CORS** : le navigateur ne lit que des fichiers servis par le même site.
+- Les colonnes sont repérées par leur **nom d'en-tête**, donc l'appli ne casse pas si les mainteneurs du Sheet réordonnent les colonnes.
 
 ---
 
-##  Interface
+## Le problème du cache (et comment il est résolu)
 
-| Area | Description |
+Avec l'exe, `archipelago_cache.json` sert de **référence** : au check suivant, on compare et on voit exactement ce qui est nouveau. Dans un navigateur, compter sur le *cache HTTP* serait une mauvaise idée : il est vidé n'importe quand, il n'est pas lisible proprement, et « vider le cache » ferait tout perdre.
+
+La solution repose sur trois couches complémentaires, sans base de données :
+
+### 1. La référence est stockée dans IndexedDB (pas dans le cache)
+`site/js/db.js` stocke **le snapshot complet** que tu as « vu » en dernier (≈ 500 Ko), exactement comme l'exe.
+- IndexedDB n'est **pas** vidé par un rafraîchissement ou par « vider le cache des images et fichiers ».
+- L'app appelle `navigator.storage.persist()` : quand c'est accordé (automatique si l'app est installée ou le site en favori sur Chrome/Edge, sur demande sous Firefox), le navigateur **ne supprime jamais** ces données de lui-même.
+- ⚠ **iPhone / Safari** : un site non installé perd ses données après 7 jours sans visite. Une fois **ajoutée à l'écran d'accueil**, l'app n'est plus concernée. L'appli l'explique à l'utilisateur dans les paramètres.
+
+Le fonctionnement est le même que l'exe : au premier lancement, la liste actuelle devient la référence. Ensuite, « Vérifier » compare la référence au `latest.json` du serveur, affiche les changements, puis la référence est mise à jour. Le bouton affiche en plus un **badge** avec le nombre de nouveautés en attente dès l'ouverture.
+
+### 2. Un historique côté serveur, sans base de données
+À chaque exécution, l'Action compare l'ancien et le nouvel état et ajoute les changements dans `site/data/history.json` (un simple fichier JSON versionné dans le repo).
+→ Onglet **« Par période »** : *« qu'est-ce qui a changé ces 7 derniers jours / depuis le 12 novembre ? »*. Ça marche **sur n'importe quel appareil, même sans aucune donnée locale** (nouveau téléphone, navigation privée, données effacées). Les changements sont *composés* : un jeu ajouté puis retiré dans la période n'apparaît pas, et Stable → Unstable → Stable non plus.
+
+### 3. Sauvegarde / transfert manuel
+Paramètres → *Exporter une sauvegarde* produit un `.json` (référence, historique, jeux possédés) à réimporter sur un autre appareil.
+L'import accepte aussi **le `archipelago_cache.json` de l'exe** (`%APPDATA%\GameSupportTracker\`) : les utilisateurs actuels gardent leur référence et leurs jeux Steam/Playnite.
+
+---
+
+## Déploiement (GitHub Pages)
+
+1. Pousser ce dossier sur le repo (branche `main`).
+2. **Settings → Pages → Source : GitHub Actions**.
+3. **Settings → Actions → General → Workflow permissions : Read and write**.
+4. Onglet **Actions → Update data & deploy → Run workflow** pour le premier déploiement.
+
+Le site est ensuite disponible sur `https://<utilisateur>.github.io/<repo>/` et les données se mettent à jour toutes les 2 heures.
+
+> GitHub désactive les workflows planifiés d'un repo public après 60 jours sans activité. Les commits de données de l'Action comptent normalement comme activité, mais si les données ne changent pas pendant longtemps, il suffit de relancer le workflow à la main.
+
+## Développement local
+
+Node 20+ seulement, **aucune dépendance**, aucune étape de build.
+
+```bash
+npm run data      # récupère les données → site/data/ (GITHUB_TOKEN=... pour les releases)
+npm run serve     # http://localhost:8080
+npm test          # tests (diff, parsing du Sheet, matching, Playnite)
+npm run aliases   # aliases.xlsx → site/data/aliases.json
+```
+
+Le service worker est **désactivé sur localhost** pour ne pas servir de vieux fichiers pendant le dev. Ajoute `?sw` à l'URL pour le tester.
+
+## Structure
+
+| Fichier | Rôle |
 |---|---|
-| **Left panel** | History of detected changes (additions , removals , statutses ) |
-| **Tabs** | Switch between *Playable Worlds* and *Core Verified* |
-| **Search** | Filter games by name, status, or notes |
-| **Status filter** | Show only Stable, Unstable, In Review… |
-| **PopTracker filter** | Show only games with/without a PopTracker pack |
-| **Owned filter** | Show only games you own on Steam |
-| **APWorld/Client column** | Direct links to APWorlds or custom clients |
-| **Detail panel** | Click a game to see its notes, clickable links, and latest GitHub release |
-
----
-
-##  Statuses
-
-| Status | Meaning |
-|---|---|
-| 🟢 **Stable** | Functional and tested, recommended for multiworlds |
-| 🟠 **Unstable** | Playable but may contain bugs |
-| 🔵 **In Review** | Pull Request open on the official repo |
-| 🔴 **Broken on Main** | No longer works with Archipelago 0.6.2+ |
-| 🟣 **APWorld Only** | Available only as a custom `.apworld` |
-| 🟩 **Merged** | Merged, will be included in the next official release |
-
----
-
-##  Settings
-
-Click the ⚙ icon to open the settings window. You can configure:
-
-###  GitHub (releases)
-- **Enable GitHub releases check** : on each check, the app queries the GitHub API to retrieve the latest release for each game that has a GitHub link in its notes.
-- **GitHub Token** : required to exceed the 60 requests/hour limit of the public API.
-Create a token with **ONLY** the `public_repo` at [github.com/settings/tokens](https://github.com/settings/tokens/new?description=GameSupportTracker&scopes=public_repo), adding more permissions could cause security risks.
-
-###  Steam
-- **Steam API Key** : obtenable at [steamcommunity.com/dev/apikey](https://steamcommunity.com/dev/apikey).
-- **Steam ID(s)** : one Steam ID per line (personal account or family members). Find your Steam ID at [steamidfinder.com](https://www.steamidfinder.com/)..
-- Click ** Refresh Steam** to load your library. An **Owned** column will then appear in the table.
-
-###  Language
-- Choose between **English** and **French** then click **Apply**. A restart of the app is required for the change to take effect.
-
----
-
-##  FAQ
-
-**Why 0 changes on the first launch?**
-> The first check creates the reference. Changes appear from the second check onwards.
-
-**Where is the cache saved?**
-> Automatically saved to `%APPDATA%\GameSupportTracker\archipelago_cache.json` (ex: `C:\Users\Enzo\AppData\Roaming\GameSupportTracker\`). Do not delete it, or you will lose the comparison baseline.
-
-**Do I need to install Python or anything else?**
-No. The `.exe` is standalone, everything is included.
-
-**The left panel has disappeared, how do I get it back?**
-> Click the **▶ Changes** button in the filter bar to show it again.
-
----
-
-##  Data Source
-
-Data comes from the [Archipelago community Google Sheet](https://docs.google.com/spreadsheets/d/1iuzDTOAvdoNe8Ne8i461qGNucg5OuEoF-Ikqs8aUQZw) maintained by the community.
-
----
-
-##  Changelog
-
-### Since v1.3
-
-### Bug Fixes
-
-### Additions
-
-### Changes
-
----
-
-## Planned Features
-
-Nothing for the moment
-</details>
-
-<details>
-<summary>Fr</summary>
-<br>
-# ⬡ Game Support Tracker
-
-> Surveille la liste communautaire des APWorlds Archipelago et notifie des nouveaux jeux ajoutés, des changements de statut et des retraits.
-
----
-
-##  Téléchargement
-
-- **Installeur** : Télécharge `GameSupportTrackerSetup.exe` depuis la page [Releases](https://github.com/EnzoBagnis/GameSupportTracker/releases/latest) et suis l'assistant d'installation.
-
-
----
-
-##  Premier lancement
-
-1. **Lance** `GameSupportTracker.exe`
-2. Clique sur **⟳ Vérifier les mises à jour**
-3. L'application récupère les données et les enregistre en cache — c'est ta référence de départ
-4. Le panneau "Derniers changements" affiche une très grande quantité de changement → **c'est normal**, il viens de récupérer toute les informations donc, il les considèrent comme changements !
-
-À partir du **deuxième check**, tu verras uniquement ce qui a changé depuis la dernière vérification.
-
----
-
-##  Interface
-
-| Zone | Description |
-|---|---|
-| **Panneau gauche** | Historique des changements détectés (ajouts , retraits , statuts ) |
-| **Onglets** | Basculer entre *Playable Worlds* et *Core Verified* |
-| **Recherche** | Filtrer les jeux par nom, statut ou notes |
-| **Filtre statut** | Afficher uniquement Stable, Unstable, In Review… |
-| **Filtre PopTracker** | Afficher uniquement les jeux avec/sans pack PopTracker |
-| **Filtre Owned** | Afficher uniquement les jeux possédés sur Steam |
-| **Colonne APWorld/Client** | Liens directs vers les APWorlds ou clients custom |
-| **Panneau de détail** | Cliquer sur un jeu pour voir ses notes, ses liens cliquables et sa dernière release GitHub |
-
----
-
-##  Statuts
-
-| Statut | Signification |
-|---|---|
-| 🟢 **Stable** | Fonctionnel et testé, recommandé pour les multis |
-| 🟠 **Unstable** | Jouable mais peut contenir des bugs |
-| 🔵 **In Review** | Pull Request ouverte sur le repo officiel |
-| 🔴 **Broken on Main** | Ne fonctionne pas/plus avec Archipelago 0.6.2+ |
-| 🟣 **APWorld Only** | Disponible uniquement en `.apworld` custom |
-| 🟩 **Merged** | Mergé, sera dans la prochaine release officielle |
-
----
-
-##  Paramètres
-
-Clique sur l'icône ⚙ pour ouvrir la fenêtre de paramètres. Tu peux y configurer :
-
-###  GitHub (releases)
-- **Activer la vérification des releases GitHub** : lors de chaque check, l'app interroge l'API GitHub pour récupérer la dernière release de chaque jeu ayant un lien GitHub dans ses notes.
-- **Token GitHub** : nécessaire pour dépasser la limite de 60 requêtes/heure de l'API publique. 
-Crée un token avec SEULEMENT le scope `public_repo` sur [github.com/settings/tokens](https://github.com/settings/tokens/new?description=GameSupportTracker&scopes=public_repo), mettre plus de paramètre pourrais causer des risques.
-
-###  Steam
-- **Clé API Steam** : obtenable sur [steamcommunity.com/dev/apikey](https://steamcommunity.com/dev/apikey).
-- **Steam ID(s)** : un identifiant Steam par ligne (compte personnel ou membres d'une famille). Trouve ton Steam ID sur [steamidfinder.com](https://www.steamidfinder.com/).
-- Clique sur ** Refresh Steam** pour charger ta bibliothèque. Une colonne **Owned** apparaît alors dans le tableau.
-
-###  Langue
-- Choisis entre **English** et **Français** puis clique sur **Appliquer**. Un redémarrage de l'app est nécessaire pour que le changement prenne effet.
-
----
-
-##  FAQ
-
-**Pourquoi 0 changement au premier lancement ?**
-> Le premier check crée la référence. Les changements apparaissent à partir du second.
-
-**Où est sauvegardé le cache ?**
-> Sauvegardé automatiquement dans `%APPDATA%\GameSupportTracker\archipelago_cache.json` (ex: `C:\Users\Enzo\AppData\Roaming\GameSupportTracker\`). Ne pas le supprime, sinon tu perds la comparaison.
-
-**Besoin d'installer Python ou quoi que ce soit ?**
-> Non. Le `.exe` est autonome, tout est inclus.
-
-**Le panneau gauche a disparu, comment le retrouver ?**
-> Clique sur le bouton **▶ Changes** dans la barre de filtre pour le réafficher.
-
----
-
-##  Source des données
-
-Les données proviennent du [Google Sheets communautaire Archipelago](https://docs.google.com/spreadsheets/d/1iuzDTOAvdoNe8Ne8i461qGNucg5OuEoF-Ikqs8aUQZw) maintenu par la communauté.
-
----
-
-##  Changelog
-
-### Depuis la v1.3 — Nouveautés
-
-### Corrections de bugs
-
-### Ajouts
-
-### Modifications
-
----
-
-## Ce qui est prévu pour la suite
-
-Rien pour le moment
-
-</details>
+| `site/index.html`, `site/css/app.css` | Interface (cartes sur mobile, tableau sur desktop, thème clair/sombre auto) |
+| `site/js/app.js` | État, rendu, vérification, paramètres, import/export |
+| `site/js/diff.js` | Diff de snapshots + composition (**partagé** navigateur / Action) |
+| `site/js/matching.js` | PopTracker, extraction des repos GitHub, jeux possédés (port de `data.py`) |
+| `site/js/db.js` | Stockage IndexedDB + stockage persistant |
+| `site/js/playnite.js` | Lecture du `.zip` Playnite **dans le navigateur** (rien n'est envoyé) |
+| `site/js/config.js` | Onglets du Sheet, URL PopTracker, proxy Steam |
+| `site/sw.js`, `site/manifest.webmanifest` | PWA : hors-ligne + installation |
+| `site/lang/*.json` | Traductions (en, fr, sv). Une clé manquante retombe sur l'anglais |
+| `scripts/fetch-data.mjs` | Script de l'Action |
+| `worker/steam-proxy.js` | Proxy Steam optionnel (Cloudflare Worker) |
+
+## Jeux possédés
+
+- **Manuel** : bouton « Modifier les jeux possédés » ou case dans la fiche d'un jeu.
+- **Playnite** : import du `.zip` de sauvegarde (Steam, GOG, Epic, itch… d'un coup), lu localement.
+- **Steam** (optionnel) : l'API Steam n'autorise pas les appels depuis un navigateur et la clé doit rester secrète. `worker/steam-proxy.js` est un Cloudflare Worker gratuit qui garde **une** clé API côté serveur ; les utilisateurs n'entrent que leur SteamID (ou pseudo de profil). Déploiement :
+  ```bash
+  cd worker && npx wrangler login && npx wrangler secret put STEAM_API_KEY && npx wrangler deploy
+  ```
+  Puis renseigner l'URL du worker dans `STEAM_PROXY_URL` (`site/js/config.js`). Tant que c'est vide, la section Steam est masquée.
+
+## Ajouter un onglet du Sheet
+
+Ajouter une entrée dans `TABS` (`site/js/config.js`) avec son `gid` (visible dans l'URL du Sheet). Un nouvel onglet n'inonde pas les nouveautés : il est simplement intégré à la référence au check suivant.
+
+## Source des données
+
+[Google Sheet communautaire Archipelago](https://docs.google.com/spreadsheets/d/1iuzDTOAvdoNe8Ne8i461qGNucg5OuEoF-Ikqs8aUQZw) et [wiki Archipelago](https://archipelago.miraheze.org/) pour PopTracker.
+
+Licence MIT.

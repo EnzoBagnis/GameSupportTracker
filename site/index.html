@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Game Support Tracker</title>
+  <meta name="description" content="Track new Archipelago APWorlds, status changes and releases — from any browser, installable as an app.">
+  <meta name="theme-color" content="#0d1117" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f6f7fb" media="(prefers-color-scheme: light)">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="stylesheet" href="css/app.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body data-view="games">
+  <a class="skip" href="#main" data-i18n="skip_content">Skip to content</a>
+
+  <header class="topbar">
+    <div class="brand">
+      <img src="icons/icon-192.png" alt="" width="32" height="32">
+      <div>
+        <h1>Game Support Tracker</h1>
+        <p id="data-age" class="muted small"></p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button id="install-btn" class="btn ghost" hidden data-i18n="btn_install">Install</button>
+      <button id="settings-btn" class="btn icon ghost d-only" data-i18n-attr="aria-label:settings_title,title:settings_title">⚙</button>
+      <button id="check-btn" class="btn primary">
+        <span class="spin" aria-hidden="true">⟳</span>
+        <span id="check-label">Check</span>
+        <span id="pending-badge" class="count-badge" hidden></span>
+      </button>
+    </div>
+  </header>
+  <p class="offline-bar" data-i18n="offline_bar">Offline — showing saved data</p>
+
+  <div class="layout">
+    <aside class="changes-panel" aria-labelledby="changes-title">
+      <div class="panel-head">
+        <h2 id="changes-title" data-i18n="changes_title">Latest changes</h2>
+        <div id="changes-mode" class="segmented" role="group">
+          <button data-mode="mine" aria-pressed="true" data-i18n="mode_mine">Since my last check</button>
+          <button data-mode="since" aria-pressed="false" data-i18n="mode_since">By period</button>
+        </div>
+      </div>
+      <div id="changes-body" class="panel-body" aria-live="polite"></div>
+    </aside>
+
+    <main id="main" class="games-panel">
+      <div class="toolbar">
+        <div id="tabs" class="chips" role="tablist"></div>
+        <div class="search-row">
+          <input id="search" type="search" autocomplete="off" data-i18n-attr="placeholder:search_placeholder,aria-label:search_placeholder">
+          <button id="filters-toggle" class="btn ghost m-only" aria-expanded="false" aria-controls="filters" data-i18n="btn_filters">Filters</button>
+        </div>
+        <div id="filters" class="filters">
+          <label><span data-i18n="col_status">Status</span><select id="f-status"></select></label>
+          <label><span data-i18n="col_pr">PR</span><select id="f-pr"></select></label>
+          <label><span>PopTracker</span>
+            <select id="f-pt">
+              <option value="all" data-i18n="filter_all">All</option>
+              <option value="yes" data-i18n="filter_yes">Yes</option>
+              <option value="no" data-i18n="filter_no">No</option>
+            </select></label>
+          <label><span data-i18n="col_owned">Owned</span>
+            <select id="f-owned">
+              <option value="all" data-i18n="filter_all">All</option>
+              <option value="yes" data-i18n="filter_yes">Yes</option>
+              <option value="no" data-i18n="filter_no">No</option>
+            </select></label>
+          <label class="check"><input type="checkbox" id="f-mature"> <span data-i18n="filter_hide_mature">Hide 18+</span></label>
+          <div class="filter-actions">
+            <button id="edit-owned-btn" class="btn ghost" aria-pressed="false"></button>
+            <button id="export-csv" class="btn ghost" data-i18n="btn_export">Export CSV</button>
+          </div>
+        </div>
+        <p id="count" class="muted small"></p>
+      </div>
+      <div id="table" class="table" role="table"></div>
+    </main>
+  </div>
+
+  <nav id="bottom-nav" class="bottom-nav" aria-label="Navigation">
+    <button data-view="games" aria-current="true"><span aria-hidden="true">▦</span><span data-i18n="nav_games">Games</span></button>
+    <button data-view="changes" aria-current="false"><span aria-hidden="true">◷</span><span data-i18n="nav_changes">Changes</span><span id="nav-badge" class="count-badge" hidden></span></button>
+    <button data-view="settings"><span aria-hidden="true">⚙</span><span data-i18n="settings_title">Settings</span></button>
+  </nav>
+
+  <!-- Game detail -->
+  <dialog id="detail" class="sheet" aria-labelledby="detail-title">
+    <button class="btn icon ghost close" data-close data-i18n-attr="aria-label:close">✕</button>
+    <div id="detail-body"></div>
+  </dialog>
+
+  <!-- Settings -->
+  <dialog id="settings" class="sheet" aria-labelledby="settings-heading">
+    <button class="btn icon ghost close" data-close data-i18n-attr="aria-label:close">✕</button>
+    <h2 id="settings-heading" data-i18n="settings_title">Settings</h2>
+
+    <section>
+      <h3 data-i18n="set_lang">Language</h3>
+      <select id="set-lang" data-i18n-attr="aria-label:set_lang"></select>
+    </section>
+
+    <section>
+      <h3 data-i18n="set_storage">Saved data on this device</h3>
+      <p class="small" data-i18n="set_storage_hint"></p>
+      <p><span id="storage-state" class="storage-state"></span></p>
+      <button id="persist-btn" class="btn ghost" hidden data-i18n="persist_btn">Protect my data</button>
+      <p id="ios-hint" class="note small" hidden data-i18n="ios_hint"></p>
+      <div class="btn-row">
+        <button id="backup-export" class="btn" data-i18n="backup_export">Export backup</button>
+        <label class="btn ghost file-btn"><span data-i18n="backup_import">Import backup</span><input id="backup-import" type="file" accept=".json,application/json"></label>
+      </div>
+      <p class="small muted" data-i18n="backup_hint"></p>
+      <label class="inline"><span data-i18n="set_history">Checks kept in history</span>
+        <input id="set-history" type="number" min="1" max="50" inputmode="numeric"></label>
+      <button id="reset-baseline" class="btn danger ghost" data-i18n="reset_btn">Reset reference</button>
+    </section>
+
+    <section>
+      <h3 data-i18n="set_owned">Owned games</h3>
+      <p class="small" id="manual-count"></p>
+      <button id="manual-clear" class="btn ghost small-btn" data-i18n="manual_clear">Clear manual list</button>
+
+      <h4>Playnite</h4>
+      <p class="small" data-i18n="playnite_hint"></p>
+      <ol class="small steps">
+        <li data-i18n="playnite_step1"></li>
+        <li data-i18n="playnite_step2"></li>
+        <li data-i18n="playnite_step3"></li>
+      </ol>
+      <div class="btn-row">
+        <label class="btn file-btn"><span data-i18n="playnite_btn">Import Playnite backup (.zip)</span><input id="playnite-file" type="file" accept=".zip,application/zip"></label>
+        <button id="playnite-clear" class="btn ghost" data-i18n="clear">Clear</button>
+      </div>
+      <p id="playnite-state" class="small muted"></p>
+
+      <div id="steam-section" hidden>
+        <h4>Steam</h4>
+        <p class="small" data-i18n="steam_hint"></p>
+        <label class="stack"><span data-i18n="steam_ids">Steam ID(s), one per line</span>
+          <textarea id="steam-ids" rows="2" spellcheck="false"></textarea></label>
+        <button id="steam-refresh" class="btn" data-i18n="steam_btn">Refresh Steam</button>
+        <p id="steam-state" class="small muted"></p>
+      </div>
+    </section>
+
+    <section>
+      <h3 data-i18n="set_about">About</h3>
+      <p class="small" id="about-data"></p>
+      <p class="small" data-i18n="about_source"></p>
+      <p class="small"><a href="https://docs.google.com/spreadsheets/d/1iuzDTOAvdoNe8Ne8i461qGNucg5OuEoF-Ikqs8aUQZw" target="_blank" rel="noopener" data-i18n="open_sheet">Open the community sheet</a>
+        · <a href="https://github.com/EnzoBagnis/GameSupportTracker" target="_blank" rel="noopener">GitHub</a></p>
+    </section>
+  </dialog>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+</body>
+</html>

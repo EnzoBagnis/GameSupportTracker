@@ -1,0 +1,74 @@
+name: Update data & deploy
+
+on:
+  schedule:
+    - cron: "17 */2 * * *"        # every 2 hours (UTC), at :17 to avoid the top-of-hour rush
+  workflow_dispatch:               # manual "Run workflow" button
+  push:
+    branches: [main]
+    paths: ["site/**", "scripts/**", "tests/**", ".github/workflows/**"]
+
+permissions:
+  contents: write                  # commit site/data/*.json
+  pages: write
+  id-token: write
+
+concurrency:
+  group: update-and-deploy
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Tests
+        run: npm test
+
+      - name: Fetch sheet / PopTracker / releases
+        if: github.event_name != 'push'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/fetch-data.mjs
+
+      - name: Commit data if it changed
+        if: github.event_name != 'push'
+        run: |
+          if [ -n "$(git status --porcelain site/data)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add site/data
+            git commit -m "data: update $(date -u +'%Y-%m-%d %H:%M') UTC"
+            git pull --rebase --autostash && git push
+          else
+            echo "No data change."
+          fi
+
+      - name: Prepare site
+        run: |
+          cp -r site _site
+          # Service-worker version = hash of the app shell (not of the data), so
+          # users only get the "new version" toast when the app itself changed.
+          BUILD=$(find site -type f ! -path 'site/data/*' | sort | xargs sha256sum | sha256sum | cut -c1-12)
+          sed -i "s/__BUILD__/$BUILD/g" _site/sw.js
+          echo "Build $BUILD"
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

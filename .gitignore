@@ -1,32 +1,8 @@
-# PyInstaller
-*.spec
-build/
-dist/
-
-# Python
-__pycache__/
-*.py[cod]
-*.pyo
-/lang/__pycache__
-/ui/__pycache__
-
-# Cache applicatif
-cache.json
-settings.json
-
-# IDE
+node_modules/
+_site/
+.wrangler/
+worker/.dev.vars
+.DS_Store
+Thumbs.db
 .idea/
 .vscode/
-
-# OS
-Thumbs.db
-.DS_Store
-/build
-/build/main
-main.spec
-/build/main
-/build
-/dist
-main.spec
-/dist
-dist/main.exe
